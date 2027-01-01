@@ -4,7 +4,6 @@ on: [push, workflow_dispatch]
 jobs:
   build:
     runs-on: macos-15
-
     steps:
       - name: Generate Modern Swift Scale App
         run: |
@@ -108,7 +107,7 @@ jobs:
           SDK=$(xcrun --sdk iphoneos --show-sdk-path)
           mkdir -p Payload/ScaleApp.app
           cp ScaleApp/ScaleApp/Info.plist Payload/ScaleApp.app/Info.plist
-          swiftc -sdk "$SDK" -target arm64-apple-ios15.0 ScaleApp/ScaleApp/AppDelegate.swift -o Payload/ScaleApp.app/ScaleApp
+          swiftc -parse-as-library -sdk "$SDK" -target arm64-apple-ios15.0 ScaleApp/ScaleApp/AppDelegate.swift -o Payload/ScaleApp.app/ScaleApp
           zip -r ScaleApp.ipa Payload
 
       - name: Upload IPA Artifact
