@@ -1,0 +1,117 @@
+name: Build 3D Touch Scale IPA
+on: [push, workflow_dispatch]
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - name: Generate Modern Swift Scale App
+        run: |
+          mkdir -p ScaleApp/ScaleApp
+          cat << 'EOF' > ScaleApp/ScaleApp/AppDelegate.swift
+          import UIKit
+
+          @main
+          class AppDelegate: UIResponder, UIApplicationDelegate {
+              var window: UIWindow?
+              func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+                  window = UIWindow(frame: UIScreen.main.bounds)
+                  window?.rootViewController = ScaleViewController()
+                  window?.makeKeyAndVisible()
+                  return true
+              }
+          }
+
+          class ScaleViewController: UIViewController {
+              private let weightLabel = UILabel()
+              private let statusLabel = UILabel()
+              private let tareButton = UIButton(type: .system)
+              private var tareOffset: Double = 0.0
+              private var currentGrams: Double = 0.0
+
+              override func viewDidLoad() {
+                  super.viewDidLoad()
+                  view.backgroundColor = .black
+                  view.isMultipleTouchEnabled = true
+
+                  weightLabel.font = .monospacedDigitSystemFont(ofSize: 64, weight: .bold)
+                  weightLabel.textColor = .white
+                  weightLabel.textAlignment = .center
+                  weightLabel.text = "0.0 g"
+                  weightLabel.frame = CGRect(x: 20, y: 180, width: view.bounds.width - 40, height: 80)
+                  view.addSubview(weightLabel)
+
+                  statusLabel.font = .systemFont(ofSize: 16, weight: .medium)
+                  statusLabel.textColor = .lightGray
+                  statusLabel.textAlignment = .center
+                  statusLabel.text = "Place conductive item (or spoon + Tare)"
+                  statusLabel.frame = CGRect(x: 20, y: 270, width: view.bounds.width - 40, height: 30)
+                  view.addSubview(statusLabel)
+
+                  tareButton.setTitle("TARE (ZERO)", for: .normal)
+                  tareButton.titleLabel?.font = .systemFont(ofSize: 20, weight: .bold)
+                  tareButton.backgroundColor = .darkGray
+                  tareButton.setTitleColor(.white, for: .normal)
+                  tareButton.layer.cornerRadius = 12
+                  tareButton.frame = CGRect(x: (view.bounds.width - 180)/2, y: view.bounds.height - 140, width: 180, height: 54)
+                  tareButton.addTarget(self, action: #selector(tarePressed), for: .touchUpInside)
+                  view.addSubview(tareButton)
+              }
+
+              @objc private func tarePressed() {
+                  tareOffset += currentGrams
+                  updateDisplay(rawGrams: tareOffset)
+              }
+
+              override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) { calculate(touches) }
+              override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) { calculate(touches) }
+              override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+                  currentGrams = 0.0
+                  weightLabel.text = String(format: "%.1f g", max(0.0, -tareOffset))
+              }
+
+              private func calculate(_ touches: Set<UITouch>) {
+                  guard let touch = touches.first, touch.maximumPossibleForce > 0 else { return }
+                  let normalized = Double(touch.force / touch.maximumPossibleForce)
+                  let rawGrams = normalized * 385.0
+                  currentGrams = rawGrams
+                  updateDisplay(rawGrams: rawGrams)
+              }
+
+              private func updateDisplay(rawGrams: Double) {
+                  let net = max(0.0, rawGrams - tareOffset)
+                  weightLabel.text = String(format: "%.1f g", net)
+              }
+          }
+          EOF
+
+          cat << 'EOF' > ScaleApp/ScaleApp/Info.plist
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://apple.com">
+          <plist version="1.0">
+          <dict>
+              <key>CFBundleExecutable</key><string>ScaleApp</string>
+              <key>CFBundleIdentifier</key><string>com.local.touchscale3d</string>
+              <key>CFBundleName</key><string>3D Scale</string>
+              <key>CFBundlePackageType</key><string>APPL</string>
+              <key>CFBundleShortVersionString</key><string>1.0</string>
+              <key>CFBundleVersion</key><string>1</string>
+              <key>UILaunchStoryboardName</key><string></string>
+              <key>UIRequiredDeviceCapabilities</key><array><string>arm64</string></array>
+          </dict>
+          </plist>
+          EOF
+
+      - name: Compile Unsigned IPA
+        run: |
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          mkdir -p Payload/ScaleApp.app
+          cp ScaleApp/ScaleApp/Info.plist Payload/ScaleApp.app/Info.plist
+          swiftc -sdk "$SDK" -target arm64-apple-ios15.0 ScaleApp/ScaleApp/AppDelegate.swift -o Payload/ScaleApp.app/ScaleApp
+          zip -r ScaleApp.ipa Payload
+
+      - name: Upload IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ScaleApp-IPA
+          path: ScaleApp.ipa
